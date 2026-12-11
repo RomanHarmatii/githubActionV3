@@ -3,7 +3,7 @@ import { Header } from "../sharedComponents/header.js";
 
 let url = "/commands/actions";
 
-export class ActionsPage extends Root {
+export default class ActionsPage extends Root {
   constructor(page) {
     super(page, url);
     this.header = new Header(page);
