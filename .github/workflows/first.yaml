@@ -10,11 +10,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-        uses: actions/checkout@v4
-        name: Setup Node.js
-
-        name: Build Docker image
+      - uses: actions/checkout@v4
+      - name: Build Docker image
         run: docker build -t lesson-23 .
-
-        name: Run tests in Docker container
+      - name: Run tests in Docker container
         run: docker run lesson-23
