@@ -1,10 +1,7 @@
-FROM node:22
+FROM mcr.microsoft.com/playwright:v1.65.1-noble
 
-WORKDIR /usr/local/app
-
-COPY . ./
-
+WORKDIR /work
+COPY . .
 RUN npm ci
 
-EXPOSE 3000
-CMD ["node", "hello.js"]
+CMD ["npm", "run", "pw:test:seo"]
