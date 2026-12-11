@@ -5,16 +5,38 @@ run-name: "Run tests"
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - uses: actions/checkout@v4
       - name: Build Docker image
+        id: build-image
         run: docker build -t lesson-23 .
       - name: Run tests in Docker container
-        run: docker run --rm -v "$GITHUB_WORKSPACE/test-results:/work/test-results" lesson-23
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/test-results:/work/test-results" \
+            -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
+            lesson-23
+      - name: Add test summary
+        if: always()
+        run: |
+          echo "## Playwright test results" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -f test-results/results.json ]; then
+            echo "Test results report was not generated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -r '"| Passed | Failed | Flaky | Skipped |\n|---:|---:|---:|---:|\n| \(.stats.expected) | \(.stats.unexpected) | \(.stats.flaky) | \(.stats.skipped) |"' test-results/results.json >> "$GITHUB_STEP_SUMMARY"
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@v4
@@ -22,3 +44,36 @@ jobs:
           name: playwright-traces
           path: test-results/**/trace.zip
           if-no-files-found: warn
+      - name: Generate Allure report
+        id: generate-allure
+        if: always() && !cancelled() && steps.build-image.outcome == 'success'
+        run: |
+          if [ -z "$(find allure-results -maxdepth 1 -name '*-result.json' -print -quit)" ]; then
+            echo "No Allure results were generated."
+            exit 1
+          fi
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
+            -v "$GITHUB_WORKSPACE/allure-report:/work/allure-report" \
+            lesson-23 \
+            npx allure generate ./allure-results --clean --output ./allure-report
+      - name: Configure GitHub Pages
+        id: configure-pages
+        if: always() && !cancelled() && steps.generate-allure.outcome == 'success'
+        uses: actions/configure-pages@v5
+      - name: Upload Allure report
+        id: upload-pages-artifact
+        if: always() && !cancelled() && steps.configure-pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: allure-report
+      - name: Deploy Allure report
+        id: deployment
+        if: always() && !cancelled() && steps.upload-pages-artifact.outcome == 'success'
+        uses: actions/deploy-pages@v4
+      - name: Add Allure report link
+        if: always() && !cancelled() && steps.deployment.outcome == 'success'
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Allure report" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Open the published report](${{ steps.deployment.outputs.page_url }})" >> "$GITHUB_STEP_SUMMARY"
