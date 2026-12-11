@@ -14,4 +14,11 @@ jobs:
       - name: Build Docker image
         run: docker build -t lesson-23 .
       - name: Run tests in Docker container
-        run: docker run lesson-23
+        run: docker run --rm -v "$GITHUB_WORKSPACE/test-results:/work/test-results" lesson-23
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/**/trace.zip
+          if-no-files-found: warn
