@@ -53,10 +53,9 @@ jobs:
             exit 1
           fi
           docker run --rm \
-            -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
-            -v "$GITHUB_WORKSPACE/allure-report:/work/allure-report" \
+            -v "$GITHUB_WORKSPACE:/github-workspace" \
             lesson-23 \
-            npx allure generate ./allure-results --clean --output ./allure-report
+            npx allure generate /github-workspace/allure-results --clean --output /github-workspace/allure-report
       - name: Configure GitHub Pages
         id: configure-pages
         if: always() && !cancelled() && steps.generate-allure.outcome == 'success'
