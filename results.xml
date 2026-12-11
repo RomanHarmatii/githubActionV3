@@ -1,0 +1,50 @@
+<testsuites id="" name="" tests="3" failures="0" skipped="0" errors="1" time="6.2276750000000005">
+<testsuite name="actionPage.spec.js" timestamp="2026-11-27T17:53:45.563Z" hostname="prod" tests="2" failures="0" skipped="0" time="1.441" errors="0">
+<testcase name="Actions page tests › Coupon code test" classname="actionPage.spec.js" time="0.631">
+</testcase>
+<testcase name="Actions page tests › Password field test" classname="actionPage.spec.js" time="0.81">
+</testcase>
+</testsuite>
+<testsuite name="queringPage.spec.js" timestamp="2026-11-27T17:53:45.563Z" hostname="prod" tests="1" failures="0" skipped="0" time="5.649" errors="1">
+<testcase name="Quering page › Email submit test" classname="queringPage.spec.js" time="5.649">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results\queringPage-Quering-page-Email-submit-test-prod\error-context.md]]
+
+[[ATTACHMENT|test-results\queringPage-Quering-page-Email-submit-test-prod\trace.zip]]
+]]>
+</system-out>
+<error message="locator.click: Timeout 5000ms exceeded." type="TimeoutError">
+<![CDATA[  [prod] › queringPage.spec.js:11:3 › Quering page › Email submit test ─────────────────────────────
+
+    TimeoutError: locator.click: Timeout 5000ms exceeded.
+    Call log:
+      - waiting for locator('[data-cy="subsadasdmit"]')
+
+
+       at ..\helpers\Elements\Button.js:8
+
+       6 |   }
+       7 |   click() {
+    >  8 |     return this.element.click();
+         |                         ^
+       9 |   }
+      10 | }
+      11 |
+        at Button.click (C:\Work\Hillel\Lesson 23\helpers\Elements\Button.js:8:25)
+        at C:\Work\Hillel\Lesson 23\tests\queringPage.spec.js:17:37
+
+    Error Context: ..\test-results\queringPage-Quering-page-Email-submit-test-prod\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ..\test-results\queringPage-Quering-page-Email-submit-test-prod\trace.zip
+    Usage:
+
+        npx playwright show-trace ..\test-results\queringPage-Quering-page-Email-submit-test-prod\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+]]>
+</error>
+</testcase>
+</testsuite>
+</testsuites>
