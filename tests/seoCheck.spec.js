@@ -3,7 +3,7 @@ test("Check h1", async ({ page }) => {
   await page.goto("https://playwright.dev/docs/evaluating");
 
   await page.evaluate(() => {
-    const h1Tags = document.querySelectorAll("h6");
+    const h1Tags = document.querySelectorAll("h7");
 
     if (h1Tags.length > 1 || h1Tags.length === 0) {
       throw new Error(`Invalid number of h1 tags - ${h1Tags.length}`);
