@@ -15,17 +15,14 @@ on:
           - prod
           - staging
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+    outputs:
+      report-uploaded: ${{ steps.upload-pages-artifact.outcome == 'success' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -100,12 +97,24 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: allure-report
+
+  deploy:
+    needs: build
+    if: always() && !cancelled() && needs.build.outputs.report-uploaded == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy Allure report
         id: deployment
-        if: always() && !cancelled() && steps.upload-pages-artifact.outcome == 'success'
         uses: actions/deploy-pages@v4
       - name: Add Allure report link
-        if: always() && !cancelled() && steps.deployment.outcome == 'success'
+        if: success()
         run: |
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "## Allure report" >> "$GITHUB_STEP_SUMMARY"
