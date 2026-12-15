@@ -24,14 +24,20 @@ jobs:
         run: docker build -t lesson-23 .
       - name: Run tests in Docker container
         env:
-          BASE_URL: ${{ vars.BASE_URL }}
-          TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
-          PASSWORD: ${{ secrets.PASSWORD }}
+          PROD_BASE_URL: ${{ vars.BASE_URL }}
+          PROD_TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+          PROD_PASSWORD: ${{ secrets.PASSWORD }}
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+          STAGING_TEST_USERNAME: ${{ secrets.STAGING_TEST_USERNAME || secrets.TEST_USERNAME }}
+          STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD || secrets.PASSWORD }}
         run: |
           docker run --rm \
-            --env BASE_URL \
-            --env TEST_USERNAME \
-            --env PASSWORD \
+            --env PROD_BASE_URL \
+            --env PROD_TEST_USERNAME \
+            --env PROD_PASSWORD \
+            --env STAGING_BASE_URL \
+            --env STAGING_TEST_USERNAME \
+            --env STAGING_PASSWORD \
             -v "$GITHUB_WORKSPACE/test-results:/work/test-results" \
             -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
             lesson-23

@@ -1,16 +1,30 @@
-// @ts-check
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
 import dotenv from "dotenv";
+import { existsSync, readFileSync } from "fs";
 import path from "path";
 import assert from "assert";
 
-const env = process.env.ENV || "prod";
+const loadEnvironmentFile = (name) => {
+  const filePath = path.resolve(`.env.${name}`);
+  return existsSync(filePath) ? dotenv.parse(readFileSync(filePath)) : {};
+};
 
-dotenv.config({ path: path.resolve(`.env.${env}`) });
+const getProjectEnvironment = (name) => {
+  const prefix = name.toUpperCase();
+  const local = loadEnvironmentFile(name);
+  const baseURL = process.env[`${prefix}_BASE_URL`] || local.BASE_URL;
+  const username = process.env[`${prefix}_TEST_USERNAME`] || local.TEST_USERNAME;
+  const password = process.env[`${prefix}_PASSWORD`] || local.PASSWORD;
 
-assert(process.env.BASE_URL, "BASE_URL is undefined");
-assert(process.env.TEST_USERNAME, "username is undefined");
-assert(process.env.PASSWORD, "password is undefined");
+  assert(baseURL, `${prefix}_BASE_URL is undefined`);
+  assert(username, `${prefix}_TEST_USERNAME is undefined`);
+  assert(password, `${prefix}_PASSWORD is undefined`);
+
+  return { baseURL, username, password };
+};
+
+const prodEnvironment = getProjectEnvironment("prod");
+const stagingEnvironment = getProjectEnvironment("staging");
 
 /**
  * @see https://playwright.dev/docs/test-configuration
@@ -50,10 +64,10 @@ export default defineConfig({
     {
       name: "prod",
       use: {
-        baseURL: process.env.BASE_URL,
+        baseURL: prodEnvironment.baseURL,
         httpCredentials: {
-          username: process.env.TEST_USERNAME,
-          password: process.env.PASSWORD,
+          username: prodEnvironment.username,
+          password: prodEnvironment.password,
         },
       },
       // dependencies: ["setup"],
@@ -61,10 +75,10 @@ export default defineConfig({
     {
       name: "staging",
       use: {
-        baseURL: process.env.BASE_URL,
+        baseURL: stagingEnvironment.baseURL,
         httpCredentials: {
-          username: process.env.TEST_USERNAME,
-          password: process.env.PASSWORD,
+          username: stagingEnvironment.username,
+          password: stagingEnvironment.password,
         },
       },
     },
