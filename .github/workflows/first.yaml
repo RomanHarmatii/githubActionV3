@@ -23,8 +23,15 @@ jobs:
         id: build-image
         run: docker build -t lesson-23 .
       - name: Run tests in Docker container
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}
+          TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+          PASSWORD: ${{ secrets.PASSWORD }}
         run: |
           docker run --rm \
+            --env BASE_URL \
+            --env TEST_USERNAME \
+            --env PASSWORD \
             -v "$GITHUB_WORKSPACE/test-results:/work/test-results" \
             -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
             lesson-23

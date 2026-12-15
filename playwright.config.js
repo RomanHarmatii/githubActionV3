@@ -8,11 +8,9 @@ const env = process.env.ENV || "prod";
 
 dotenv.config({ path: path.resolve(`.env.${env}`) });
 
+assert(process.env.BASE_URL, "BASE_URL is undefined");
 assert(process.env.TEST_USERNAME, "username is undefined");
 assert(process.env.PASSWORD, "password is undefined");
-
-console.log(process.env.TEST_USERNAME);
-console.log(process.env.PASSWORD);
 
 /**
  * @see https://playwright.dev/docs/test-configuration
