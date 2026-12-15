@@ -4,6 +4,16 @@ run-name: "Run tests"
 
 on:
   workflow_dispatch:
+    inputs:
+      project:
+        description: Playwright environment to test
+        type: choice
+        required: true
+        default: both
+        options:
+          - both
+          - prod
+          - staging
 
 permissions:
   contents: read
@@ -30,7 +40,15 @@ jobs:
           STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
           STAGING_TEST_USERNAME: ${{ secrets.STAGING_TEST_USERNAME || secrets.TEST_USERNAME }}
           STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD || secrets.PASSWORD }}
+          TEST_PROJECT: ${{ inputs.project }}
         run: |
+          project_args=()
+          case "$TEST_PROJECT" in
+            both) ;;
+            prod|staging) project_args=(npm run pw:test:seo -- "--project=$TEST_PROJECT") ;;
+            *) echo "::error::Invalid project selection"; exit 1 ;;
+          esac
+
           docker run --rm \
             --env PROD_BASE_URL \
             --env PROD_TEST_USERNAME \
@@ -40,7 +58,8 @@ jobs:
             --env STAGING_PASSWORD \
             -v "$GITHUB_WORKSPACE/test-results:/work/test-results" \
             -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
-            lesson-23
+            lesson-23 \
+            "${project_args[@]}"
       - name: Add test summary
         if: always()
         run: |
