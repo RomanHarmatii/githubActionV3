@@ -75,27 +75,61 @@ jobs:
           name: playwright-traces
           path: test-results/**/trace.zip
           if-no-files-found: warn
+      - name: Configure GitHub Pages
+        id: configure-pages
+        if: always() && !cancelled() && steps.build-image.outcome == 'success'
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Restore Allure history
+        id: restore-allure-history
+        if: always() && !cancelled() && steps.configure-pages.outcome == 'success'
+        env:
+          PAGES_BASE_URL: ${{ steps.configure-pages.outputs.base_url }}
+        run: |
+          if [ -z "$PAGES_BASE_URL" ]; then
+            echo "::error::GitHub Pages base URL is unavailable."
+            exit 1
+          fi
+
+          history_url="${PAGES_BASE_URL%/}/allure-history.jsonl"
+          curl_exit=0
+          http_status="$(curl --silent --location --output allure-history.jsonl --write-out '%{http_code}' "$history_url")" || curl_exit=$?
+          if [ "$http_status" = "404" ]; then
+            : > allure-history.jsonl
+            echo "No prior Allure history found; starting a new history."
+          elif [ "$curl_exit" -ne 0 ]; then
+            echo "::error::Failed to restore Allure history (curl exit $curl_exit, HTTP $http_status)."
+            exit "$curl_exit"
+          elif [ "$http_status" != "200" ]; then
+            echo "::error::Unexpected response while restoring Allure history (HTTP $http_status)."
+            exit 1
+          else
+            echo "Restored prior Allure history."
+          fi
       - name: Generate Allure report
         id: generate-allure
-        if: always() && !cancelled() && steps.build-image.outcome == 'success'
+        if: always() && !cancelled() && steps.build-image.outcome == 'success' && steps.restore-allure-history.outcome == 'success'
+        env:
+          PAGES_BASE_URL: ${{ steps.configure-pages.outputs.base_url }}
         run: |
           if [ -z "$(find allure-results -maxdepth 1 -name '*-result.json' -print -quit)" ]; then
             echo "No Allure results were generated."
             exit 1
           fi
+
           docker run --rm \
+            -v "$GITHUB_WORKSPACE/allure-history.jsonl:/work/allure-history.jsonl" \
             -v "$GITHUB_WORKSPACE:/github-workspace" \
             lesson-23 \
-            npx allure generate /github-workspace/allure-results --clean --output /github-workspace/allure-report
-      - name: Configure GitHub Pages
-        id: configure-pages
-        if: always() && !cancelled() && steps.generate-allure.outcome == 'success'
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
+            npx allure generate /github-workspace/allure-results \
+              --history-base-url "${PAGES_BASE_URL%/}/" \
+              --clean \
+              --output /github-workspace/allure-report
+          cp allure-history.jsonl allure-report/allure-history.jsonl
       - name: Upload Allure report
         id: upload-pages-artifact
-        if: always() && !cancelled() && steps.configure-pages.outcome == 'success'
+        if: always() && !cancelled() && steps.configure-pages.outcome == 'success' && steps.generate-allure.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: allure-report

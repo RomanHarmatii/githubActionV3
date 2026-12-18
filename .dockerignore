@@ -1,3 +1,4 @@
 .env.default
 .env.staging
 .env.prod
+/allure-history.jsonl
