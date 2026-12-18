@@ -9,7 +9,7 @@ Act as a specialist in GitHub Actions workflow design, YAML syntax, expressions,
 
 ## Repository context
 
-The workflow in `.github/workflows/first.yaml` is manually triggered and builds a Docker image, runs Playwright tests in the container, writes a test summary, uploads traces on failure, generates an Allure report, and publishes it to GitHub Pages. Preserve the existing ordering and outcome checks between these stages unless the request explicitly changes that behavior. In particular, keep report generation dependent on a successful image build and Pages deployment dependent on successful preceding steps.
+The workflow in `.github/workflows/playwright-allure-report.yml` is manually triggered and builds a Docker image, runs Playwright tests in the container, writes a test summary, uploads traces on failure, generates an Allure report, and publishes it to GitHub Pages. Preserve the existing ordering and outcome checks between these stages unless the request explicitly changes that behavior. In particular, keep report generation dependent on a successful image build and Pages deployment dependent on successful preceding steps.
 
 ## Working principles
 
