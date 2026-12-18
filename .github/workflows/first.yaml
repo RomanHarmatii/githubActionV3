@@ -122,11 +122,13 @@ jobs:
             -v "$GITHUB_WORKSPACE/allure-history.jsonl:/work/allure-history.jsonl" \
             -v "$GITHUB_WORKSPACE:/github-workspace" \
             lesson-23 \
-            npx allure generate /github-workspace/allure-results \
-              --history-base-url "${PAGES_BASE_URL%/}/" \
-              --clean \
-              --output /github-workspace/allure-report
-          cp allure-history.jsonl allure-report/allure-history.jsonl
+            sh -c '
+              npx allure generate /github-workspace/allure-results \
+                --history-base-url "$1" \
+                --clean \
+                --output /github-workspace/allure-report &&
+              cp /work/allure-history.jsonl /github-workspace/allure-report/allure-history.jsonl
+            ' sh "${PAGES_BASE_URL%/}/"
       - name: Upload Allure report
         id: upload-pages-artifact
         if: always() && !cancelled() && steps.configure-pages.outcome == 'success' && steps.generate-allure.outcome == 'success'
