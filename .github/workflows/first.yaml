@@ -87,6 +87,8 @@ jobs:
         env:
           PAGES_BASE_URL: ${{ steps.configure-pages.outputs.base_url }}
         run: |
+          mkdir -p allure-history-data/test-results allure-history-data/attachments
+
           if [ -z "$PAGES_BASE_URL" ]; then
             echo "::error::GitHub Pages base URL is unavailable."
             exit 1
@@ -107,6 +109,29 @@ jobs:
           else
             echo "Restored prior Allure history."
           fi
+
+          history_data_url="${PAGES_BASE_URL%/}/allure-history-data.tar.gz"
+          history_data_archive="$RUNNER_TEMP/allure-history-data.tar.gz"
+          curl_exit=0
+          http_status="$(curl --silent --location --output "$history_data_archive" --write-out '%{http_code}' "$history_data_url")" || curl_exit=$?
+          if [ "$http_status" = "404" ]; then
+            rm -f "$history_data_archive"
+            echo "No prior Allure test details found; starting a new history archive."
+          elif [ "$curl_exit" -ne 0 ]; then
+            echo "::error::Failed to restore Allure test details (curl exit $curl_exit, HTTP $http_status)."
+            exit "$curl_exit"
+          elif [ "$http_status" != "200" ]; then
+            echo "::error::Unexpected response while restoring Allure test details (HTTP $http_status)."
+            exit 1
+          else
+            if tar -tzf "$history_data_archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+              echo "::error::Allure history archive contains an unsafe path."
+              exit 1
+            fi
+            tar -xzf "$history_data_archive" --no-same-owner -C allure-history-data
+            rm -f "$history_data_archive"
+            echo "Restored prior Allure test details."
+          fi
       - name: Generate Allure report
         id: generate-allure
         if: always() && !cancelled() && steps.build-image.outcome == 'success' && steps.restore-allure-history.outcome == 'success'
@@ -120,13 +145,20 @@ jobs:
 
           docker run --rm \
             -v "$GITHUB_WORKSPACE/allure-history.jsonl:/work/allure-history.jsonl" \
+            -v "$GITHUB_WORKSPACE/allure-history-data:/work/allure-history-data" \
             -v "$GITHUB_WORKSPACE:/github-workspace" \
             lesson-23 \
             sh -c '
+              set -eu
               npx allure generate /github-workspace/allure-results \
                 --history-base-url "$1" \
                 --clean \
                 --output /github-workspace/allure-report &&
+              mkdir -p /github-workspace/allure-report/data/test-results /github-workspace/allure-report/data/attachments &&
+              cp -an /work/allure-history-data/test-results/. /github-workspace/allure-report/data/test-results/ &&
+              cp -an /work/allure-history-data/attachments/. /github-workspace/allure-report/data/attachments/ &&
+              tar -czf /github-workspace/allure-report/allure-history-data.tar.gz \
+                -C /github-workspace/allure-report/data test-results attachments &&
               cp /work/allure-history.jsonl /github-workspace/allure-report/allure-history.jsonl
             ' sh "${PAGES_BASE_URL%/}/"
       - name: Upload Allure report
