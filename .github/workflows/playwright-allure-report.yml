@@ -1,6 +1,6 @@
-name: "First test yaml"
+name: "Playwright tests and Allure report"
 
-run-name: "Run tests"
+run-name: "Playwright tests (${{ inputs.project }})"
 
 on:
   workflow_dispatch:
@@ -160,10 +160,10 @@ jobs:
             curl --fail --silent --show-error \
               --header "Authorization: Bearer $ACTIONS_TOKEN" \
               --header "Accept: application/vnd.github+json" \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/first.yaml/runs?per_page=20&status=completed" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs?per_page=100&status=completed" \
               --output "$runs_json"
 
-            previous_run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" '[.workflow_runs[] | select((.id | tostring) != $current)][0:20][] | .id' "$runs_json")"
+            previous_run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" '[.workflow_runs[] | select((.id | tostring) != $current and .head_branch == "main" and (.path == ".github/workflows/first.yaml" or .path == ".github/workflows/playwright-allure-report.yml"))][0:20][] | .id' "$runs_json")"
             for previous_run_id in $previous_run_ids; do
               artifacts_json="$RUNNER_TEMP/allure-history-artifacts-$previous_run_id.json"
               curl --fail --silent --show-error \
