@@ -21,6 +21,7 @@ jobs:
     environment:
       name: github-pages
     permissions:
+      actions: read
       contents: read
       pages: write
     outputs:
@@ -85,6 +86,7 @@ jobs:
         id: restore-allure-history
         if: always() && !cancelled() && steps.configure-pages.outcome == 'success'
         env:
+          ACTIONS_TOKEN: ${{ github.token }}
           PAGES_BASE_URL: ${{ steps.configure-pages.outputs.base_url }}
         run: |
           mkdir -p allure-history-data/test-results allure-history-data/attachments
@@ -131,6 +133,84 @@ jobs:
             tar -xzf "$history_data_archive" --no-same-owner -C allure-history-data
             rm -f "$history_data_archive"
             echo "Restored prior Allure test details."
+          fi
+
+          history_ids_file="$RUNNER_TEMP/allure-history-result-ids.txt"
+          jq -r '.testResults[]?.id // empty' allure-history.jsonl | sort -u > "$history_ids_file"
+
+          history_results_available() {
+            while IFS= read -r result_id; do
+              [ -n "$result_id" ] || continue
+              case "$result_id" in
+                *[!A-Fa-f0-9]*)
+                  echo "::error::Invalid test result ID in Allure history."
+                  exit 1
+                  ;;
+              esac
+              if [ ! -f "allure-history-data/test-results/$result_id.json" ]; then
+                return 1
+              fi
+            done < "$history_ids_file"
+            return 0
+          }
+
+          if ! history_results_available; then
+            echo "Recovering historical details from recent Pages artifacts."
+            runs_json="$RUNNER_TEMP/allure-history-runs.json"
+            curl --fail --silent --show-error \
+              --header "Authorization: Bearer $ACTIONS_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/first.yaml/runs?per_page=20&status=completed" \
+              --output "$runs_json"
+
+            previous_run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" '[.workflow_runs[] | select((.id | tostring) != $current)][0:20][] | .id' "$runs_json")"
+            for previous_run_id in $previous_run_ids; do
+              artifacts_json="$RUNNER_TEMP/allure-history-artifacts-$previous_run_id.json"
+              curl --fail --silent --show-error \
+                --header "Authorization: Bearer $ACTIONS_TOKEN" \
+                --header "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$previous_run_id/artifacts?per_page=100" \
+                --output "$artifacts_json"
+
+              artifact_url="$(jq -r '[.artifacts[] | select(.name == "github-pages" and .expired == false)][0].archive_download_url // empty' "$artifacts_json")"
+              if [ -z "$artifact_url" ]; then
+                continue
+              fi
+
+              artifact_zip="$RUNNER_TEMP/allure-history-pages-$previous_run_id.zip"
+              page_tar="$RUNNER_TEMP/allure-history-pages-$previous_run_id.tar"
+              page_dir="$RUNNER_TEMP/allure-history-pages-$previous_run_id"
+              curl --fail --silent --show-error --location \
+                --header "Authorization: Bearer $ACTIONS_TOKEN" \
+                "$artifact_url" \
+                --output "$artifact_zip"
+              if ! unzip -p "$artifact_zip" artifact.tar > "$page_tar"; then
+                echo "::error::Failed to read the Pages artifact from run $previous_run_id."
+                exit 1
+              fi
+              if tar -tf "$page_tar" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+                echo "::error::Pages artifact from run $previous_run_id contains an unsafe path."
+                exit 1
+              fi
+
+              mkdir -p "$page_dir"
+              tar -xf "$page_tar" --no-same-owner -C "$page_dir" ./data/test-results ./data/attachments
+              for data_type in test-results attachments; do
+                previous_data="$page_dir/data/$data_type"
+                if [ -d "$previous_data" ]; then
+                  cp -an "$previous_data/." "allure-history-data/$data_type/"
+                fi
+              done
+
+              if history_results_available; then
+                echo "Recovered historical test details."
+                break
+              fi
+            done
+
+            if ! history_results_available; then
+              echo "::warning::Some historical test details are no longer available in retained Pages artifacts."
+            fi
           fi
       - name: Generate Allure report
         id: generate-allure
