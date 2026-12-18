@@ -16,7 +16,8 @@ on:
           - staging
 
 jobs:
-  build:
+  test-and-report:
+    name: Run tests and publish report
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -41,25 +42,7 @@ jobs:
           STAGING_TEST_USERNAME: ${{ secrets.STAGING_TEST_USERNAME || secrets.TEST_USERNAME }}
           STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD || secrets.PASSWORD }}
           TEST_PROJECT: ${{ inputs.project }}
-        run: |
-          project_args=()
-          case "$TEST_PROJECT" in
-            both) ;;
-            prod|staging) project_args=(npm run pw:test:seo -- "--project=$TEST_PROJECT") ;;
-            *) echo "::error::Invalid project selection"; exit 1 ;;
-          esac
-
-          docker run --rm \
-            --env PROD_BASE_URL \
-            --env PROD_TEST_USERNAME \
-            --env PROD_PASSWORD \
-            --env STAGING_BASE_URL \
-            --env STAGING_TEST_USERNAME \
-            --env STAGING_PASSWORD \
-            -v "$GITHUB_WORKSPACE/test-results:/work/test-results" \
-            -v "$GITHUB_WORKSPACE/allure-results:/work/allure-results" \
-            lesson-23 \
-            "${project_args[@]}"
+        run: bash .github/scripts/run-playwright-tests.sh
       - name: Add test summary
         if: always()
         run: |
@@ -88,159 +71,13 @@ jobs:
         env:
           ACTIONS_TOKEN: ${{ github.token }}
           PAGES_BASE_URL: ${{ steps.configure-pages.outputs.base_url }}
-        run: |
-          mkdir -p allure-history-data/test-results allure-history-data/attachments
-
-          if [ -z "$PAGES_BASE_URL" ]; then
-            echo "::error::GitHub Pages base URL is unavailable."
-            exit 1
-          fi
-
-          history_url="${PAGES_BASE_URL%/}/allure-history.jsonl"
-          curl_exit=0
-          http_status="$(curl --silent --location --output allure-history.jsonl --write-out '%{http_code}' "$history_url")" || curl_exit=$?
-          if [ "$http_status" = "404" ]; then
-            : > allure-history.jsonl
-            echo "No prior Allure history found; starting a new history."
-          elif [ "$curl_exit" -ne 0 ]; then
-            echo "::error::Failed to restore Allure history (curl exit $curl_exit, HTTP $http_status)."
-            exit "$curl_exit"
-          elif [ "$http_status" != "200" ]; then
-            echo "::error::Unexpected response while restoring Allure history (HTTP $http_status)."
-            exit 1
-          else
-            echo "Restored prior Allure history."
-          fi
-
-          history_data_url="${PAGES_BASE_URL%/}/allure-history-data.tar.gz"
-          history_data_archive="$RUNNER_TEMP/allure-history-data.tar.gz"
-          curl_exit=0
-          http_status="$(curl --silent --location --output "$history_data_archive" --write-out '%{http_code}' "$history_data_url")" || curl_exit=$?
-          if [ "$http_status" = "404" ]; then
-            rm -f "$history_data_archive"
-            echo "No prior Allure test details found; starting a new history archive."
-          elif [ "$curl_exit" -ne 0 ]; then
-            echo "::error::Failed to restore Allure test details (curl exit $curl_exit, HTTP $http_status)."
-            exit "$curl_exit"
-          elif [ "$http_status" != "200" ]; then
-            echo "::error::Unexpected response while restoring Allure test details (HTTP $http_status)."
-            exit 1
-          else
-            if tar -tzf "$history_data_archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
-              echo "::error::Allure history archive contains an unsafe path."
-              exit 1
-            fi
-            tar -xzf "$history_data_archive" --no-same-owner -C allure-history-data
-            rm -f "$history_data_archive"
-            echo "Restored prior Allure test details."
-          fi
-
-          history_ids_file="$RUNNER_TEMP/allure-history-result-ids.txt"
-          jq -r '.testResults[]?.id // empty' allure-history.jsonl | sort -u > "$history_ids_file"
-
-          history_results_available() {
-            while IFS= read -r result_id; do
-              [ -n "$result_id" ] || continue
-              case "$result_id" in
-                *[!A-Fa-f0-9]*)
-                  echo "::error::Invalid test result ID in Allure history."
-                  exit 1
-                  ;;
-              esac
-              if [ ! -f "allure-history-data/test-results/$result_id.json" ]; then
-                return 1
-              fi
-            done < "$history_ids_file"
-            return 0
-          }
-
-          if ! history_results_available; then
-            echo "Recovering historical details from recent Pages artifacts."
-            runs_json="$RUNNER_TEMP/allure-history-runs.json"
-            curl --fail --silent --show-error \
-              --header "Authorization: Bearer $ACTIONS_TOKEN" \
-              --header "Accept: application/vnd.github+json" \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs?per_page=100&status=completed" \
-              --output "$runs_json"
-
-            previous_run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" '[.workflow_runs[] | select((.id | tostring) != $current and .head_branch == "main" and (.path == ".github/workflows/first.yaml" or .path == ".github/workflows/playwright-allure-report.yml"))][0:20][] | .id' "$runs_json")"
-            for previous_run_id in $previous_run_ids; do
-              artifacts_json="$RUNNER_TEMP/allure-history-artifacts-$previous_run_id.json"
-              curl --fail --silent --show-error \
-                --header "Authorization: Bearer $ACTIONS_TOKEN" \
-                --header "Accept: application/vnd.github+json" \
-                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$previous_run_id/artifacts?per_page=100" \
-                --output "$artifacts_json"
-
-              artifact_url="$(jq -r '[.artifacts[] | select(.name == "github-pages" and .expired == false)][0].archive_download_url // empty' "$artifacts_json")"
-              if [ -z "$artifact_url" ]; then
-                continue
-              fi
-
-              artifact_zip="$RUNNER_TEMP/allure-history-pages-$previous_run_id.zip"
-              page_tar="$RUNNER_TEMP/allure-history-pages-$previous_run_id.tar"
-              page_dir="$RUNNER_TEMP/allure-history-pages-$previous_run_id"
-              curl --fail --silent --show-error --location \
-                --header "Authorization: Bearer $ACTIONS_TOKEN" \
-                "$artifact_url" \
-                --output "$artifact_zip"
-              if ! unzip -p "$artifact_zip" artifact.tar > "$page_tar"; then
-                echo "::error::Failed to read the Pages artifact from run $previous_run_id."
-                exit 1
-              fi
-              if tar -tf "$page_tar" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
-                echo "::error::Pages artifact from run $previous_run_id contains an unsafe path."
-                exit 1
-              fi
-
-              mkdir -p "$page_dir"
-              tar -xf "$page_tar" --no-same-owner -C "$page_dir" ./data/test-results ./data/attachments
-              for data_type in test-results attachments; do
-                previous_data="$page_dir/data/$data_type"
-                if [ -d "$previous_data" ]; then
-                  cp -an "$previous_data/." "allure-history-data/$data_type/"
-                fi
-              done
-
-              if history_results_available; then
-                echo "Recovered historical test details."
-                break
-              fi
-            done
-
-            if ! history_results_available; then
-              echo "::warning::Some historical test details are no longer available in retained Pages artifacts."
-            fi
-          fi
+        run: bash .github/scripts/restore-allure-history.sh
       - name: Generate Allure report
         id: generate-allure
         if: always() && !cancelled() && steps.build-image.outcome == 'success' && steps.restore-allure-history.outcome == 'success'
         env:
           PAGES_BASE_URL: ${{ steps.configure-pages.outputs.base_url }}
-        run: |
-          if [ -z "$(find allure-results -maxdepth 1 -name '*-result.json' -print -quit)" ]; then
-            echo "No Allure results were generated."
-            exit 1
-          fi
-
-          docker run --rm \
-            -v "$GITHUB_WORKSPACE/allure-history.jsonl:/work/allure-history.jsonl" \
-            -v "$GITHUB_WORKSPACE/allure-history-data:/work/allure-history-data" \
-            -v "$GITHUB_WORKSPACE:/github-workspace" \
-            lesson-23 \
-            sh -c '
-              set -eu
-              npx allure generate /github-workspace/allure-results \
-                --history-base-url "$1" \
-                --clean \
-                --output /github-workspace/allure-report &&
-              mkdir -p /github-workspace/allure-report/data/test-results /github-workspace/allure-report/data/attachments &&
-              cp -an /work/allure-history-data/test-results/. /github-workspace/allure-report/data/test-results/ &&
-              cp -an /work/allure-history-data/attachments/. /github-workspace/allure-report/data/attachments/ &&
-              tar -czf /github-workspace/allure-report/allure-history-data.tar.gz \
-                -C /github-workspace/allure-report/data test-results attachments &&
-              cp /work/allure-history.jsonl /github-workspace/allure-report/allure-history.jsonl
-            ' sh "${PAGES_BASE_URL%/}/"
+        run: bash .github/scripts/generate-allure-report.sh
       - name: Upload Allure report
         id: upload-pages-artifact
         if: always() && !cancelled() && steps.configure-pages.outcome == 'success' && steps.generate-allure.outcome == 'success'
@@ -249,8 +86,8 @@ jobs:
           path: allure-report
 
   deploy:
-    needs: build
-    if: always() && !cancelled() && needs.build.outputs.report-uploaded == 'true'
+    needs: test-and-report
+    if: always() && !cancelled() && needs.test-and-report.outputs.report-uploaded == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
